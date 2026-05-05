@@ -1,0 +1,30 @@
+[project]
+name = "policy-pal-aws"
+version = "0.1.0"
+description = "AWS-native reimplementation of Policy Pal — Comprehend PII, Bedrock KB retrieval, Bedrock Guardrails, DynamoDB audit"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "boto3>=1.35.0",
+    "botocore[crt]>=1.35.0",
+    "streamlit>=1.32.0",
+    "pandas>=2.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "moto[bedrock,comprehend,dynamodb,cloudwatch,s3]>=5.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "moto[bedrock,comprehend,dynamodb,cloudwatch,s3]>=5.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]

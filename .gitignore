@@ -1,0 +1,17 @@
+.env
+.env.local
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+cdk.out/
+
+.python-version
+.DS_Store
+.idea/
+.vscode/
+
+comparison_report.csv
