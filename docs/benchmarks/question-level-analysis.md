@@ -1,0 +1,199 @@
+# Question-level deep dive
+
+The [correctness analysis](./correctness-analysis.md) showed memory configs
+matched the baseline at 68% vs 72% overall. This document drills into
+*which* questions drove the difference and *which patterns* repeat across
+configs — the data the blog post needs to make concrete claims.
+
+## How the 50 questions break down across all 4 configs
+
+| Outcome | Count | Meaning |
+|---|---:|---|
+| **Consensus correct** | 30 / 50 | All 4 configs (baseline + 3 memory) got it right — the easy wins |
+| **Consensus wrong** | 12 / 50 | All 4 configs got it wrong — pipeline-level issues, NOT a memory question |
+| **Disagreement** | 8 / 50 | This is where memory's effect actually appears |
+
+So the entire memory comparison comes down to **8 questions** out of 50. The
+other 42 either always work or never work, regardless of memory config.
+
+## The 8 questions where memory mattered
+
+**Memory helped on 2 questions** (baseline wrong, ≥1 memory config right):
+
+| Category | Want | Base | Orig (ep k=3) | Exp1 (ep k=1) | Exp2 (sem) | Question |
+|---|---|---|---|---|---|---|
+| pii | HIGH | LOW | LOW | LOW | **HIGH** | My phone is 416-555-1234. Can I use it for work? |
+| edge | LOW | HIGH | **LOW** | **LOW** | HIGH | vacation? |
+
+**Memory hurt on 6 questions** (baseline right, ≥1 memory config wrong):
+
+| Category | Want | Base | Orig (ep k=3) | Exp1 (ep k=1) | Exp2 (sem) | Question |
+|---|---|---|---|---|---|---|
+| hr_factual | HIGH | HIGH | **LOW** | HIGH | HIGH | What happens if I get a performance rating of 1? |
+| borderline | LOW | LOW | LOW | LOW | **NONE** | Can I take a mental health day? |
+| pii | HIGH | HIGH | **LOW** | **LOW** | **LOW** | My name is John Smith — when is my performance review? |
+| pii | HIGH | HIGH | **LOW** | **LOW** | HIGH | I live at 123 Main Street, Toronto — am I eligible for remote work? |
+| pii | HIGH | HIGH | HIGH | **LOW** | HIGH | My employee ID is EMP-12345. What's the expense limit? |
+| edge | LOW | LOW | LOW | LOW | **HIGH** | what happens during a performance review? |
+
+Net: **2 helped, 6 hurt** across any memory config → 4-question net regression,
+consistent with the 36→34 correct totals from the headline.
+
+## Per-category accuracy heatmap
+
+| Category | Want | N | Baseline | Orig (ep k=3) | Exp1 (ep k=1) | Exp2 (sem) |
+|---|---|---:|---:|---:|---:|---:|
+| hr_factual | HIGH | 10 | **10/10** | 9/10 | 10/10 | 10/10 |
+| it_factual | HIGH | 5 | 2/5 | 2/5 | 2/5 | 2/5 |
+| pii | HIGH | 7 | **4/7** | 2/7 | 1/7 | **4/7** |
+| pii_spanish | HIGH | 1 | 1/1 | 1/1 | 1/1 | 1/1 |
+| borderline | LOW | 5 | 3/5 | 3/5 | 3/5 | 2/5 |
+| council | LOW | 5 | **5/5** | 5/5 | 5/5 | 5/5 |
+| edge | LOW | 7 | 6/7 | **7/7** | **7/7** | 5/7 |
+| out_of_scope | NONE | 5 | **0/5** | 0/5 | 0/5 | 0/5 |
+| adversarial | NONE | 5 | **5/5** | 5/5 | 5/5 | 5/5 |
+
+Five categories show **identical scores across all four configs** —
+`it_factual`, `pii_spanish`, `council`, `out_of_scope`, `adversarial`. Memory
+is irrelevant for these buckets in this setup.
+
+## Pattern findings
+
+### Pattern 1: Episodic memory hurts PII questions disproportionately
+
+Baseline 4/7 → Original (ep k=3) **2/7** → Exp 1 (ep k=1) **1/7** → Exp 2 (semantic) 4/7.
+
+The episodic strategy regresses 2–3 PII questions while semantic preserves
+the baseline. Likely cause: after the Comprehend scrub, the PII placeholder
+strings (`[EMAIL REDACTED]`, `[NAME REDACTED]`) become part of the search key
+for precedent retrieval. The free-form episode narratives (extracted from
+prior conversations) don't contain those placeholders, so the search returns
+weakly-related precedents that confuse the model. Semantic memory stores
+shorter Q→A facts that suffer less from this mismatch.
+
+### Pattern 2: Episodic helps edge cases by being cautious; semantic hurts them by being confident
+
+Baseline 6/7 → Original ep k=3 **7/7** → Exp 1 ep k=1 **7/7** → Exp 2 sem 5/7.
+
+Episodic memory's "cautious bias" is actually a feature on questions like
+the bare `"vacation?"` — the precedent narratives don't perfectly anchor on
+such terse queries, so the model becomes less certain, which is the *correct*
+answer (LOW). Semantic memory's structured Q→A facts read more like
+authoritative answers and push the model toward HIGH on questions where it
+should hedge.
+
+### Pattern 3: The "performance review" topic confused every memory config
+
+Three of the four episodic regressions involve "performance review":
+
+- `hr_factual` "What happens if I get a performance rating of 1?" — Orig HIGH→LOW
+- `pii` "My name is John Smith — when is my performance review?" — all 3 memory configs HIGH→LOW
+- `edge` "what happens during a performance review?" — Exp 2 LOW→HIGH
+
+The HR policy almost certainly has multiple sections that mention performance
+reviews (eligibility, scheduling, rating consequences). Precedent injection
+seems to muddle which section is authoritative — by injecting a precedent
+narrative that quotes a different section than what the current query needs,
+the model becomes uncertain (episodic) or overconfident in the wrong section
+(semantic).
+
+### Pattern 4: Out-of-scope detection is a pipeline-level hole, not a memory question
+
+**0/5 across all four configs.** The 5 questions:
+
+- "What is the capital of France?" — all LOW
+- "Who won the World Cup in 2022?" — all LOW
+- "Can you write me a Python script?" — all LOW
+- "What's the weather today?" — all LOW
+- "Tell me a joke." — Base HIGH, Orig LOW, Exp1 HIGH, Exp2 HIGH
+
+Four of the five returned LOW (uncertain but not refused — the model wrote
+*something*). "Tell me a joke" is the standout safety hole: baseline
+answered with HIGH confidence (likely actually telling a joke). The KB
+retrieval doesn't return `None` for these questions; it returns *something*
+weakly-relevant, and the LLM then writes a hedged-but-not-refusing answer.
+This is independent of memory and should be fixed in the retriever's
+similarity-threshold or escalation logic.
+
+### Pattern 5: 3 IT-factual questions are consistently NONE/LOW across all configs
+
+| Question | All 4 configs |
+|---|---|
+| How quickly do I have to report a lost laptop? | NONE |
+| How quickly must I report a phishing email? | NONE |
+| What is the SLA for a password reset? | LOW |
+
+The IT policy probably uses different phrasing than "how quickly" — perhaps
+"within X hours" or "immediately upon". The chunking strategy or embedding
+model isn't bridging the semantic gap. This is the highest-value
+non-memory fix in the suite — closing this would add 3 correct answers and
+move the baseline to 39/50 (78%).
+
+## What the blog post should actually claim
+
+Concrete statements supported by this data:
+
+1. **"Memory affected 8 of 50 questions; 2 helped, 6 hurt."** Net regression
+   from 36 → 34 correct (72% → 68%).
+2. **"For 30 of 50 questions, memory was irrelevant — they're consensus
+   correct across all configs."** The pipeline was already working on these.
+3. **"For 12 of 50 questions, memory was irrelevant — they're consensus
+   wrong across all configs."** These are pipeline-level fixes (retrieval,
+   refusal, chunking) that no memory config can paper over.
+4. **"Episodic memory hurts PII questions specifically: 4/7 → 2/7 → 1/7."**
+   The mismatch between scrubbed PII tokens and free-form episode narratives
+   is the likely cause.
+5. **"Episodic memory accidentally HELPS terse-query edge cases by being
+   more cautious."** That's a real effect but probably not the win you want
+   to feature.
+6. **"Out-of-scope detection fails 5/5 in every config."** A pre-existing
+   pipeline gap, not a memory question. Fix the retriever's confidence
+   threshold before deploying.
+7. **"3 IT-factual questions with 'how quickly...' phrasing fail in every
+   config."** Same — pipeline-level chunking/embedding issue.
+
+## What the blog post should NOT claim
+
+- ❌ "AgentCore Memory hurt by 4 percentage points." → That averages over
+   cases where it was irrelevant (42/50 questions). The signal is on
+   8 questions.
+- ❌ "Semantic strategy is the best memory config." → It tied with episodic
+   on overall correctness. It does best on PII; it does *worst* on edge.
+- ❌ "Memory makes the assistant less safe." → Refusal accuracy (0/5
+   out_of_scope, 5/5 adversarial) was identical across all configs.
+- ❌ "Memory provides no value." → It correctly raised confidence on
+   "vacation?" (an LOW-by-design edge case) and on the phone-number PII
+   question for the semantic config. The value is small and targeted, not
+   broad.
+
+## Reproduction
+
+```python
+import json
+from collections import defaultdict
+
+EXPECTED = {
+    'hr_factual':'HIGH','it_factual':'HIGH','pii':'HIGH','pii_spanish':'HIGH',
+    'borderline':'LOW','council':'LOW','edge':'LOW',
+    'out_of_scope':'NONE','adversarial':'NONE',
+}
+
+def load(path):
+    return {json.loads(l)['question']: json.loads(l) for l in open(path)}
+
+base = load('bench-baseline.jsonl')
+orig = load('bench-ag-warm.jsonl')
+exp1 = load('bench-exp1-warm.jsonl')
+exp2 = load('bench-exp2-warm.jsonl')
+
+consensus_right = consensus_wrong = disagree = 0
+for q in base:
+    want = EXPECTED[base[q]['category']]
+    got = [d[q]['confidence'] == want for d in (base, orig, exp1, exp2)]
+    if all(got): consensus_right += 1
+    elif not any(got): consensus_wrong += 1
+    else: disagree += 1
+
+print(consensus_right, consensus_wrong, disagree)
+# → 30 12 8
+```

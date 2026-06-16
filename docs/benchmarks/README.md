@@ -35,9 +35,10 @@ over-confident, and neither improved refusal accuracy on adversarial
 or out-of-scope inputs.
 
 See [`correctness-analysis.md`](./correctness-analysis.md) for the full
-per-bucket breakdown, the specific questions that flipped between configs,
-and the baseline safety leaks worth fixing independent of the memory
-comparison.
+per-bucket breakdown, and [`question-level-analysis.md`](./question-level-analysis.md)
+for the question-by-question drill-down — including the 30/12/8
+consensus-right/consensus-wrong/disagreement split, the 8 questions where
+memory actually mattered, and the per-category accuracy heatmap.
 
 The earlier "% HIGH" framing in the `bench-*.md` reports is misleading —
 the stress suite is built to probe both happy paths and edge cases, so
