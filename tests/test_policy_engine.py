@@ -37,7 +37,6 @@ def audit_table_mock():
         )
         import audit
         audit._dynamodb = None
-        audit._cloudwatch = None
         yield client
 
 
@@ -130,8 +129,7 @@ def patched_pipeline(audit_table_mock):
          patch("policy_engine.apply_input_guardrail") as p_in, \
          patch("policy_engine.retrieve") as p_retrieve, \
          patch("policy_engine._get_bedrock") as p_bedrock, \
-         patch("policy_engine.apply_output_guardrail") as p_out, \
-         patch("policy_engine.emit_metric"):
+         patch("policy_engine.apply_output_guardrail") as p_out:
 
         # Default: clean input, no PII, KB returns a chunk, model says HIGH
         p_scrub.return_value = MagicMock(

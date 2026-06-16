@@ -31,7 +31,6 @@ def reset_module_clients(monkeypatch):
     import retriever
 
     audit._dynamodb = None
-    audit._cloudwatch = None
     guardrails._client = None
     pii_scrubber._client = None
     policy_engine._bedrock_runtime = None

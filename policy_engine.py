@@ -8,7 +8,7 @@ Same 8-step pipeline as the policy-pal reference repo, with AWS backends:
     5. Apply output guardrail (parse Bedrock response)
     6. Compute local grounding_score and relevance_score
     7. Calculate cost from token usage
-    8. Write to DynamoDB audit table + emit CloudWatch metrics
+    8. Write to DynamoDB audit table
 
 PolicyResponse field names match policy-pal-reference exactly so the
 Streamlit UI is a drop-in replacement.
@@ -33,7 +33,7 @@ from dotenv import load_dotenv
 # read env vars at module import time, so .env must be applied first.
 load_dotenv()
 
-from audit import emit_metric, write_audit_log  # noqa: E402
+from audit import write_audit_log  # noqa: E402
 from guardrails import (  # noqa: E402
     GuardrailAction,
     GuardrailResult,
@@ -253,7 +253,7 @@ def ask_policy(question: str, user: str = "anonymous",
     5. Apply output guardrail
     6. Compute local grounding_score / relevance_score
     7. Calculate cost from token usage
-    8. Write to DynamoDB + emit CloudWatch metrics
+    8. Write to DynamoDB audit table
     """
     request_id = uuid.uuid4().hex[:12]
     pipeline_start = time.monotonic()
@@ -393,7 +393,7 @@ def ask_policy(question: str, user: str = "anonymous",
         relevance_score=relevance_score,
     )
 
-    # Step 8 — DynamoDB + CloudWatch (non-fatal)
+    # Step 8 — DynamoDB audit log (non-fatal)
     _persist(response, user=user, original_question=question,
              scrubbed_question=clean_question)
 
@@ -402,7 +402,7 @@ def ask_policy(question: str, user: str = "anonymous",
 
 def _persist(response: PolicyResponse, *, user: str,
              original_question: str, scrubbed_question: str) -> None:
-    """Write audit row + emit observability metrics."""
+    """Write audit row to DynamoDB."""
     entry = {
         "request_id": response.request_id,
         "timestamp": response.timestamp,
@@ -433,11 +433,6 @@ def _persist(response: PolicyResponse, *, user: str,
         "response_preview": response.answer[:120].replace("\n", " "),
     }
     write_audit_log(entry)
-
-    emit_metric("latency_ms", response.latency_ms, unit="Milliseconds")
-    emit_metric("cost_usd", response.cost_usd, unit="None")
-    emit_metric("confidence", 1.0 if response.confidence == "HIGH" else 0.0)
-    emit_metric("escalated", 1.0 if response.escalate else 0.0, unit="Count")
 
 
 if __name__ == "__main__":

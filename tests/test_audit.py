@@ -1,4 +1,4 @@
-"""tests/test_audit.py — DynamoDB + CloudWatch via moto."""
+"""tests/test_audit.py — DynamoDB audit log via moto."""
 
 from __future__ import annotations
 
@@ -48,7 +48,6 @@ def audit_table():
         )
         # Reset the cached resource so the table picks up moto's region.
         audit._dynamodb = None
-        audit._cloudwatch = None
         yield client
 
 
@@ -147,18 +146,3 @@ class TestQueryAuditLog:
         })
         items = audit.query_audit_log({})
         assert len(items) >= 1
-
-
-# ── emit_metric ──────────────────────────────────────────────────────────────
-
-class TestEmitMetric:
-    def test_emit_metric_is_called(self, audit_table) -> None:
-        # moto's CloudWatch put_metric_data is a no-op pass-through; we just
-        # need to confirm the call doesn't raise and dimensions are honoured.
-        with mock_aws():
-            audit._cloudwatch = None
-            audit.emit_metric("latency_ms", 123.0, unit="Milliseconds")
-            audit.emit_metric(
-                "cost_usd", 0.001, unit="None",
-                dimensions={"Model": "Haiku"},
-            )

@@ -1,12 +1,9 @@
-"""audit.py — DynamoDB + CloudWatch implementation.
+"""audit.py — DynamoDB audit-log implementation.
 
 Replaces the CSV-based ``write_audit_log`` from the policy-pal reference
-repo with two persistent stores:
-
-* DynamoDB — one item per query, queryable by request_id, user, or
-  source_document via GSIs provisioned by policy-pal-infra.
-* CloudWatch custom metrics — published in the ``policy-pal`` namespace
-  for the dashboard and alarms (escalation rate, daily cost).
+repo with a DynamoDB-backed persistent store — one item per query,
+queryable by request_id, user, or source_document via GSIs provisioned
+by policy-pal-infra.
 """
 
 from __future__ import annotations
@@ -24,10 +21,8 @@ logger = logging.getLogger(__name__)
 
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 TABLE_NAME = os.getenv("DYNAMODB_AUDIT_TABLE", "policy-pal-audit-log")
-NAMESPACE = os.getenv("CLOUDWATCH_NAMESPACE", "policy-pal")
 
 _dynamodb = None
-_cloudwatch = None
 
 
 def _get_table():
@@ -35,13 +30,6 @@ def _get_table():
     if _dynamodb is None:
         _dynamodb = boto3.resource("dynamodb", region_name=AWS_REGION)
     return _dynamodb.Table(TABLE_NAME)
-
-
-def _get_cw():
-    global _cloudwatch
-    if _cloudwatch is None:
-        _cloudwatch = boto3.client("cloudwatch", region_name=AWS_REGION)
-    return _cloudwatch
 
 
 # ── DynamoDB serialisation ───────────────────────────────────────────────────
@@ -113,27 +101,3 @@ def query_audit_log(filters: dict | None = None,
     except (BotoCoreError, ClientError) as exc:
         logger.error("DynamoDB query failed: %s", exc)
         return []
-
-
-# ── CloudWatch metric emit ───────────────────────────────────────────────────
-
-def emit_metric(name: str, value: float, unit: str = "None",
-                dimensions: dict[str, str] | None = None) -> None:
-    """Publish a custom metric to the ``policy-pal`` CloudWatch namespace.
-
-    Used by ``policy_engine.ask_policy`` to record latency_ms, cost_usd,
-    confidence (1=HIGH, 0=LOW), and escalated (0|1) for every query.
-    """
-    metric: dict[str, Any] = {
-        "MetricName": name,
-        "Value": float(value),
-        "Unit": unit,
-    }
-    if dimensions:
-        metric["Dimensions"] = [
-            {"Name": k, "Value": v} for k, v in dimensions.items()
-        ]
-    try:
-        _get_cw().put_metric_data(Namespace=NAMESPACE, MetricData=[metric])
-    except (BotoCoreError, ClientError) as exc:
-        logger.warning("CloudWatch put_metric_data failed for %s: %s", name, exc)
