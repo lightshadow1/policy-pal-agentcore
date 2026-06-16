@@ -90,6 +90,9 @@ def retrieve_precedents(question: str, k: int = 3) -> list[dict]:
         return []
 
     episodes: list[dict] = []
+    # boto3's bedrock-agentcore returns "memoryRecordSummaries" (not the
+    # "memoryRecords" shown in some AgentCore preview docs). Each summary
+    # wraps a {"content": {"text": ...}} extracted-episode narrative.
     for record in response.get("memoryRecordSummaries", []):
         text = record.get("content", {}).get("text", "")
         if text:
