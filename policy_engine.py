@@ -482,6 +482,14 @@ def _persist(response: PolicyResponse, *, user: str,
     }
     write_audit_log(entry)
 
+    memory_client.write_episode(
+        question=scrubbed_question,
+        answer=response.answer,
+        source=response.source or "none",
+        confidence=response.confidence,
+        request_id=response.request_id,
+    )
+
 
 if __name__ == "__main__":
     logging.basicConfig(

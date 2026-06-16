@@ -344,3 +344,50 @@ class TestAuditPersistence:
         assert "Item" in item
         assert item["Item"]["user"]["S"] == "employee_42"
         assert item["Item"]["confidence"]["S"] == "HIGH"
+
+
+class TestMemoryPersistence:
+    """The pipeline always *calls* write_episode; the memory_client decides
+    whether to actually persist (HIGH-only)."""
+
+    def test_pipeline_writes_high_confidence_episode(
+        self, patched_pipeline,
+    ) -> None:
+        result = ask_policy("How many vacation days?", user="employee_42")
+        write_mock = patched_pipeline["memory_write"]
+        write_mock.assert_called_once()
+        kwargs = write_mock.call_args.kwargs
+        assert kwargs["question"] == "How many vacation days?"
+        assert kwargs["confidence"] == "HIGH"
+        assert kwargs["source"] == "hr_policy.txt"
+        assert kwargs["request_id"] == result.request_id
+        # No grounding_score in the signature — write_episode dropped it.
+        assert "grounding_score" not in kwargs
+
+    def test_pipeline_passes_scrubbed_question_not_raw(
+        self, patched_pipeline,
+    ) -> None:
+        """PII safety: the precedent store must never see pre-scrub text."""
+        patched_pipeline["scrub"].return_value = MagicMock(
+            scrubbed="My [EMAIL REDACTED] — vacation?",
+            was_modified=True,
+            summary="1 email(s) removed",
+        )
+        ask_policy("My bob@example.com — vacation?")
+        write_mock = patched_pipeline["memory_write"]
+        write_mock.assert_called_once()
+        kwargs = write_mock.call_args.kwargs
+        assert kwargs["question"] == "My [EMAIL REDACTED] — vacation?"
+        assert "bob@example.com" not in kwargs["question"]
+
+    def test_pipeline_still_calls_write_for_low_confidence(
+        self, patched_pipeline,
+    ) -> None:
+        """write_episode itself drops non-HIGH; the pipeline doesn't filter."""
+        patched_pipeline["retrieve"].return_value = None  # forces NONE/escalate
+        ask_policy("What's the capital of France?")
+        # The call still happens — memory_client.write_episode is responsible
+        # for the HIGH-only check, not the pipeline.
+        patched_pipeline["memory_write"].assert_called_once()
+        kwargs = patched_pipeline["memory_write"].call_args.kwargs
+        assert kwargs["confidence"] == "NONE"
