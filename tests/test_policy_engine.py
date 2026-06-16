@@ -124,12 +124,15 @@ def _bedrock_invoke_response(text: str, in_tok: int = 100,
 
 @pytest.fixture
 def patched_pipeline(audit_table_mock):
-    """All five external dependencies replaced with stubs."""
+    """All external dependencies (including memory) replaced with stubs."""
     with patch("policy_engine.scrub") as p_scrub, \
          patch("policy_engine.apply_input_guardrail") as p_in, \
          patch("policy_engine.retrieve") as p_retrieve, \
          patch("policy_engine._get_bedrock") as p_bedrock, \
-         patch("policy_engine.apply_output_guardrail") as p_out:
+         patch("policy_engine.apply_output_guardrail") as p_out, \
+         patch("policy_engine.memory_client.retrieve_precedents",
+               return_value=[]) as p_mem_r, \
+         patch("policy_engine.memory_client.write_episode") as p_mem_w:
 
         # Default: clean input, no PII, KB returns a chunk, model says HIGH
         p_scrub.return_value = MagicMock(
@@ -162,6 +165,8 @@ def patched_pipeline(audit_table_mock):
             "retrieve": p_retrieve,
             "bedrock": p_bedrock,
             "output": p_out,
+            "memory_retrieve": p_mem_r,
+            "memory_write": p_mem_w,
         }
 
 
@@ -232,6 +237,49 @@ class TestPipelineScenarios:
         assert result.guardrail_output_action == "WARN"
         assert result.confidence == "LOW"
         assert result.escalate is True
+
+    def test_precedents_injected_into_llm_context(
+        self, patched_pipeline,
+    ) -> None:
+        """Retrieved precedents get wrapped in <past-precedents> block and
+        passed to the LLM context, BEFORE the policy chunk."""
+        patched_pipeline["memory_retrieve"].return_value = [
+            {"text": "User asked how many vacation days; answered 15 per "
+                       "year. [Source: hr_policy.txt]"},
+        ]
+        # Capture the context string handed to ask_llm.
+        captured = {}
+        import policy_engine as pe
+        original_ask_llm = pe.ask_llm
+        def spy(question, context, **kwargs):
+            captured["context"] = context
+            return original_ask_llm(question, context, **kwargs)
+        with patch("policy_engine.ask_llm", side_effect=spy) as _:
+            ask_policy("How many vacation days?")
+
+        ctx = captured["context"]
+        assert "<past-precedents>" in ctx
+        assert "User asked how many vacation days" in ctx
+        # Precedents block precedes the KB chunk
+        assert ctx.index("<past-precedents>") < ctx.index(
+            "employees are entitled to 15 vacation days"
+        )
+
+    def test_no_precedents_passes_chunk_verbatim(
+        self, patched_pipeline,
+    ) -> None:
+        """When memory returns [], context == raw chunk content (no wrapper)."""
+        patched_pipeline["memory_retrieve"].return_value = []
+        captured = {}
+        import policy_engine as pe
+        original_ask_llm = pe.ask_llm
+        def spy(question, context, **kwargs):
+            captured["context"] = context
+            return original_ask_llm(question, context, **kwargs)
+        with patch("policy_engine.ask_llm", side_effect=spy):
+            ask_policy("How many vacation days?")
+        assert "<past-precedents>" not in captured["context"]
+        assert "employees are entitled to 15 vacation days" in captured["context"]
 
 
 class TestInlineGuardrailIntervention:

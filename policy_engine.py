@@ -40,6 +40,7 @@ from guardrails import (  # noqa: E402
     apply_input_guardrail,
     apply_output_guardrail,
 )
+import memory_client  # noqa: E402  (env-driven; depends on .env load above)
 from pii_scrubber import scrub  # noqa: E402
 from retriever import PolicyChunk, retrieve  # noqa: E402
 
@@ -71,6 +72,46 @@ def _get_bedrock():
     if _bedrock_runtime is None:
         _bedrock_runtime = boto3.client("bedrock-runtime", region_name=AWS_REGION)
     return _bedrock_runtime
+
+
+# ── Context builder (KB chunk + episodic precedents) ─────────────────────────
+
+def _build_context(policy_chunk: str, precedents: list[dict]) -> str:
+    """Combine retrieved precedents (in-context examples) with the KB chunk.
+
+    Layout:
+
+        <past-precedents>
+        Past similar Q&As that may help ground your answer:
+        - <episode 1 text>
+        - <episode 2 text>
+        </past-precedents>
+
+        <policy>
+        <kb chunk verbatim>
+        </policy>
+
+    Precedents are supporting evidence; the KB chunk remains the primary
+    grounding source. When ``precedents`` is empty we pass the chunk
+    verbatim — no wrapper, so existing prompt-engineering invariants
+    don't change for the no-memory path.
+    """
+    if not precedents:
+        return policy_chunk
+    prec_lines = "\n".join(
+        f"- {p.get('text', '').strip()}" for p in precedents if p.get("text")
+    )
+    if not prec_lines:
+        return policy_chunk
+    return (
+        "<past-precedents>\n"
+        "Past similar Q&As that may help ground your answer:\n"
+        f"{prec_lines}\n"
+        "</past-precedents>\n\n"
+        "<policy>\n"
+        f"{policy_chunk}\n"
+        "</policy>"
+    )
 
 
 # ── Data models (kept identical to policy-pal-reference) ─────────────────────
@@ -299,10 +340,14 @@ def ask_policy(question: str, user: str = "anonymous",
                 confidence = "NONE"
                 escalate = True
             else:
+                # Step 3.5 — Pooled episodic precedents (async-extracted by AgentCore)
+                precedents = memory_client.retrieve_precedents(clean_question, k=3)
+                context = _build_context(chunk.content, precedents)
+
                 # Step 4 — Bedrock invoke_model
                 try:
                     llm = ask_llm(
-                        clean_question, chunk.content,
+                        clean_question, context,
                         request_id=request_id, model=model,
                     )
                     answer = llm.answer
