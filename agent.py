@@ -18,10 +18,7 @@ from bedrock_agentcore import BedrockAgentCoreApp
 
 from policy_engine import ask_policy
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
-)
+logger = logging.getLogger(__name__)
 
 app = BedrockAgentCoreApp()
 
@@ -43,4 +40,8 @@ def policy_agent(payload: dict) -> dict:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+    )
     app.run()

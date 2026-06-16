@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
+from agent import policy_agent
 from policy_engine import PolicyResponse
 
 
@@ -29,7 +30,6 @@ def mock_ask_policy():
 
 class TestEntrypoint:
     def test_entrypoint_returns_dict(self, mock_ask_policy) -> None:
-        from agent import policy_agent
         result = policy_agent({"question": "How many vacation days?",
                                "user": "employee_1"})
         assert isinstance(result, dict)
@@ -37,19 +37,14 @@ class TestEntrypoint:
         assert result["confidence"] == "HIGH"
 
     def test_entrypoint_passes_user(self, mock_ask_policy) -> None:
-        from agent import policy_agent
         policy_agent({"question": "Q", "user": "employee_42"})
-        args, kwargs = mock_ask_policy.call_args
-        assert kwargs.get("user") == "employee_42" or "employee_42" in args
+        assert mock_ask_policy.call_args.kwargs["user"] == "employee_42"
 
     def test_entrypoint_default_user_is_anonymous(self, mock_ask_policy) -> None:
-        from agent import policy_agent
         policy_agent({"question": "Q"})
-        args, kwargs = mock_ask_policy.call_args
-        assert kwargs.get("user", args[1] if len(args) > 1 else None) == "anonymous"
+        assert mock_ask_policy.call_args.kwargs["user"] == "anonymous"
 
     def test_entrypoint_serialises_all_fields(self, mock_ask_policy) -> None:
-        from agent import policy_agent
         result = policy_agent({"question": "Q"})
         # Every PolicyResponse field must round-trip through asdict() into the dict
         for field in (
