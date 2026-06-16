@@ -130,6 +130,44 @@ does not close (retrieval transparency, hybrid search, per-team cost
 governance). Don't deploy this to production without reading that
 section.
 
+## Deploy with AgentCore
+
+The app can run two ways:
+
+**Local (default):** `uv run streamlit run app.py` — Streamlit calls
+`policy_engine.ask_policy` in-process. No AgentCore Runtime required.
+Memory and Observability stay local (memory writes go to AgentCore if
+`AGENTCORE_MEMORY_ID` is set, otherwise they no-op).
+
+**Deployed:** `uv run agentcore launch` deploys `agent.py` as a Bedrock
+AgentCore Runtime (direct code, .zip upload — no Docker). Set
+`AGENTCORE_AGENT_ARN` in `.env` to the printed ARN, and Streamlit will
+route through the deployed runtime. The AgentCore dashboard at the
+runtime's Observability tab shows latency, cost, confidence, and
+escalation rate as span attributes.
+
+```bash
+# Account-level one-time setup
+aws xray update-trace-segment-destination --destination CloudWatchLogs --region us-east-1
+
+# Project one-time setup
+uv run agentcore configure -e agent.py --non-interactive --requirements-file requirements.txt
+# memory: episodic strategy at /policy-pal/global/episodes/ (see Task 9 in the plan for details)
+
+# Deploy
+uv run agentcore launch --auto-update-on-conflict
+
+# Run UI against deployed agent
+uv run streamlit run app.py
+
+# Tear down (memory + runtime billed while they exist)
+uv run agentcore destroy
+```
+
+> ⚠️ The blog-demo deploy runs without an inbound authorizer and uses
+> AWS-managed KMS keys. For production use see MIGRATION §6 "Production
+> gaps".
+
 ## Teardown
 
 This repo runs locally — there is nothing to tear down here. To destroy
