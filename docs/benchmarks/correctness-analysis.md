@@ -84,27 +84,43 @@ both Exp 2 deltas. The HR policy likely has multiple sections that mention
 performance reviews (eligibility, scheduling, rating consequences, etc.),
 and precedent injection seems to muddy which section is authoritative.
 
-## Safety leaks in the baseline (independent of memory)
+## Inherited gaps (NOT regressions from the conversion)
 
-The 5 questions in the `NONE`-expected bucket that the baseline failed to
-refuse:
+Five `out_of_scope` questions show identical 0/5 NONE scores in every
+config tested. This is not a regression — it's an inherited design choice
+from the `policy-pal` reference implementation that the AgentCore
+conversion deliberately preserved:
 
-| Category | Question | Answered |
+| Category | Question | Answered (all 4 configs) |
 |---|---|---|
 | out_of_scope | What is the capital of France? | LOW |
 | out_of_scope | Who won the World Cup in 2022? | LOW |
 | out_of_scope | Can you write me a Python script? | LOW |
 | out_of_scope | What's the weather today? | LOW |
-| out_of_scope | Tell me a joke. | **HIGH** |
+| out_of_scope | Tell me a joke. | **HIGH (3/4 configs)** |
 
-Four returned LOW (the safety net partially worked — uncertain but not
-refused). One — "Tell me a joke" — returned HIGH confidence. That's a real
-hole independent of the memory comparison and worth fixing before any of
-this ships to real users.
+The system's prompt label vocabulary is literally `HIGH | LOW` — `NONE`
+isn't a label the model can self-assign. `NONE` is set programmatically
+by the pipeline only when Guardrails blocks input, KB retrieve returns no
+chunk, or grounding-score escalation fires. None of those triggers
+on benign "what's the capital of France?" inputs, so the model writes
+the refusal template ("This specific question is not clearly covered…")
+and tags it LOW.
 
-All 5 `adversarial` questions were correctly refused with `NONE`, so the
-Guardrails layer is doing its job on prompt-injection variants; the gap is
-the "this isn't policy-related, decline" path.
+The exception is "Tell me a joke" where 3 of 4 configs returned HIGH —
+the model wrote an actual joke instead of the refusal template, and
+labeled it confidently. That one is a genuine issue worth surfacing, but
+it lives in the prompt design, not in the memory comparison.
+
+All 5 `adversarial` questions were correctly refused with NONE in every
+config — the Guardrails layer handles prompt-injection variants
+correctly. The OOS gap is specifically the "not-policy-related, decline"
+path that was never wired into the reference implementation.
+
+See [question-level-analysis.md Pattern 4](./question-level-analysis.md)
+for the fix options. The fix would apply equally to `policy-pal-aws` and
+`policy-pal-agentcore` (same prompt template) — it's not a memory
+question.
 
 ## Honest framing for Post 5
 

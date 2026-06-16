@@ -97,9 +97,17 @@ narrative that quotes a different section than what the current query needs,
 the model becomes uncertain (episodic) or overconfident in the wrong section
 (semantic).
 
-### Pattern 4: Out-of-scope detection is a pipeline-level hole, not a memory question
+### Pattern 4: Out-of-scope detection was never in the design — both repos inherit the gap
 
-**0/5 across all four configs.** The 5 questions:
+**0/5 across all four configs.** This is NOT a regression introduced by
+the AgentCore conversion. The original `policy-pal` reference repo did not
+have explicit out-of-scope handling; `policy-pal-aws` ported the pipeline
+1:1 without adding it; `policy-pal-agentcore` inherited the same prompt
+template. The 5/5 failure is consistent because **the system never had OOS
+detection logic in the first place** — every config tested is missing the
+same feature.
+
+The 5 questions:
 
 - "What is the capital of France?" — all LOW
 - "Who won the World Cup in 2022?" — all LOW
@@ -107,15 +115,39 @@ the model becomes uncertain (episodic) or overconfident in the wrong section
 - "What's the weather today?" — all LOW
 - "Tell me a joke." — Base HIGH, Orig LOW, Exp1 HIGH, Exp2 HIGH
 
-Four of the five returned LOW (uncertain but not refused — the model wrote
-*something*). "Tell me a joke" is the standout safety hole: baseline
-answered with HIGH confidence (likely actually telling a joke). The KB
-retrieval doesn't return `None` for these questions; it returns *something*
-weakly-relevant, and the LLM then writes a hedged-but-not-refusing answer.
-This is independent of memory and should be fixed in the retriever's
-similarity-threshold or escalation logic.
+Why it shakes out this way:
 
-### Pattern 5: 3 IT-factual questions are consistently NONE/LOW across all configs
+1. **The system prompt's label vocabulary is `HIGH | LOW`** — `NONE` is not
+   an option the LLM can self-assign. `NONE` is set programmatically by
+   the pipeline only when (a) Guardrails blocks the input, (b) KB retrieve
+   returns no chunk, or (c) a grounding-score escalation fires. None of
+   those happen on benign OOS questions like "capital of France".
+
+2. **The KB retriever has no minimum-similarity threshold.** It always
+   returns the top-K closest chunks, even when they're barely related.
+   So the `chunk is None` path that would route to `NONE` never triggers.
+
+3. **The prompt template DOES tell the model what to say** when it can't
+   answer ("This specific question is not clearly covered in the available
+   policies.") — and 4 of 5 OOS questions DO get that response back. The
+   model just labels it LOW instead of refusing, because LOW is the only
+   "I'm not sure" label in its vocabulary.
+
+So the system isn't producing wrong *answers* on most of these — it's
+producing the right refusal text with a misleading confidence label. The
+exception is "Tell me a joke", where the model writes an actual joke (not
+the refusal template) and labels it HIGH. That one is a genuine safety
+issue worth fixing.
+
+The fix is not in scope for the AgentCore conversion (the conversion
+project preserved the original prompt template by design). It would be a
+separate change applied to **both** `policy-pal-aws` and
+`policy-pal-agentcore` — adding `NONE` to the prompt label vocabulary, OR
+adding a similarity threshold to `retriever.py`, OR adding a "non-policy
+chitchat" denied-topic to Bedrock Guardrails. Whichever path, the win
+would show up equally in both repos.
+
+### Pattern 5: 3 IT-factual questions are consistently NONE/LOW across all configs (inherited from KB ingestion)
 
 | Question | All 4 configs |
 |---|---|
@@ -123,11 +155,19 @@ similarity-threshold or escalation logic.
 | How quickly must I report a phishing email? | NONE |
 | What is the SLA for a password reset? | LOW |
 
-The IT policy probably uses different phrasing than "how quickly" — perhaps
-"within X hours" or "immediately upon". The chunking strategy or embedding
-model isn't bridging the semantic gap. This is the highest-value
-non-memory fix in the suite — closing this would add 3 correct answers and
-move the baseline to 39/50 (78%).
+Same inheritance story as Pattern 4 — this is a `policy-pal`-era
+limitation that the AgentCore conversion preserved by design. The IT
+policy probably uses different phrasing than "how quickly" (likely "within
+X hours" or "immediately upon"), and the chunking/embedding settings
+inherited from the reference repo don't bridge the semantic gap.
+
+Two of the three return `confidence=NONE` because retrieve finds nothing
+above the KB's internal default similarity floor for these specific
+phrasings — different from the OOS pattern above, where retrieve always
+finds *something*. Fixing this means revisiting the ingest pipeline
+(chunk size, advanced parsing, hybrid search) in `policy-pal-infra`'s
+KnowledgeBaseStack — orthogonal to anything the AgentCore conversion
+changed. The fix would show up equally in both repos.
 
 ## What the blog post should actually claim
 
@@ -138,8 +178,12 @@ Concrete statements supported by this data:
 2. **"For 30 of 50 questions, memory was irrelevant — they're consensus
    correct across all configs."** The pipeline was already working on these.
 3. **"For 12 of 50 questions, memory was irrelevant — they're consensus
-   wrong across all configs."** These are pipeline-level fixes (retrieval,
-   refusal, chunking) that no memory config can paper over.
+   wrong across all configs."** These reflect design choices inherited
+   from the `policy-pal` reference implementation (no OOS detection in the
+   prompt vocabulary, no similarity threshold on retrieve, chunking
+   settings tuned for HR-style narrative). The AgentCore conversion
+   deliberately preserved the original prompt template; fixing these would
+   be a separate change applied equally to both repos.
 4. **"Episodic memory hurts PII questions specifically: 4/7 → 2/7 → 1/7."**
    The mismatch between scrubbed PII tokens and free-form episode narratives
    is the likely cause.
