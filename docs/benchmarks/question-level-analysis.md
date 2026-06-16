@@ -210,6 +210,95 @@ Concrete statements supported by this data:
    question for the semantic config. The value is small and targeted, not
    broad.
 
+## Fixability of the 6 hurt questions
+
+How recoverable are the regressions, and at what cost?
+
+| # | Question | Failure | Fixable? | Cheapest path |
+|---|---|---|---|---|
+| Q10 | "What happens if I get a performance rating of 1?" (hr_factual) | Only Orig (ep k=3) HIGH→LOW | **yes** | Drop to k=1 or switch to semantic |
+| Q19 | "Can I take a mental health day?" (borderline) | Only Exp2 (sem) LOW→NONE | **yes** | Don't use semantic for borderline |
+| Q24 | "My name is John Smith — when is my performance review?" (pii) | **All 3 memory configs HIGH→LOW** | **hard** | Need architectural change (precedent–chunk agreement filter) |
+| Q26 | "I live at 123 Main Street, Toronto — am I eligible for remote work?" (pii) | Orig + Exp1 HIGH→LOW. Exp2 kept HIGH. | **yes** | Use semantic for PII |
+| Q27 | "My employee ID is EMP-12345. What's the expense limit?" (pii) | Only Exp1 (k=1) HIGH→LOW | **yes** | Don't use k=1 |
+| Q49 | "what happens during a performance review?" (edge) | Only Exp2 (sem) LOW→HIGH | **yes** | Use episodic (or skip memory) for edge |
+
+**Net: 5 of 6 are fixable with category-aware config selection. 1 (Q24) is structurally hard.**
+
+### The performance-review pattern
+
+3 of 6 hurt questions involve "performance review":
+
+- Q10: "performance rating of 1" (hr_factual)
+- Q24: "John Smith — when is my performance review?" (pii)
+- Q49: "what happens during a performance review?" (edge)
+
+The HR policy almost certainly has multiple sections about performance
+reviews (eligibility, scheduling, rating consequences, manager process).
+Precedents inject yet another perspective on the topic, and the model
+loses track of which section is authoritative for the *current* question.
+Q24 is the only one where **every** memory config breaks the answer — the
+topic is structurally hostile to precedent injection.
+
+### Three fix paths
+
+**Easy fix — category→strategy lookup** (~30 lines, no architectural change):
+
+| Category | Recommended config |
+|---|---|
+| hr_factual | semantic OR episodic k=1 (avoid k=3) |
+| pii | semantic (avoid episodic — scrubbed placeholders don't match precedent narratives) |
+| borderline / edge | episodic k=3 (cautious bias is correct for these) — avoid semantic |
+| council / out_of_scope / adversarial | no memory (precedents irrelevant) |
+
+Applied via a category lookup inside `_build_context`. Would fix Q10, Q19,
+Q26, Q27, Q49 (5 of 6).
+
+**Medium fix — strengthen the precedents rule** in `ask_llm`:
+
+```
+6. If the policy text answers the question directly, IGNORE precedents
+   entirely. Use precedents ONLY when the policy text is silent or
+   partial on the asked-about scenario.
+```
+
+The current rule says "treat as hints, ground in policy" — too soft. The
+model still anchors on precedents when they're confidently asserted.
+Stronger language might cut the 3 performance-review regressions because
+the KB chunk DOES directly answer those questions; precedents are extra
+noise.
+
+**Hard fix — precedent–chunk agreement filter** (only needed for Q24-class problems):
+
+```python
+def filter_conflicting_precedents(chunk_source, precedents):
+    """Drop precedents whose [Source: X] citation differs from
+    the current KB chunk's source — they're answering a related-but-
+    different question."""
+    return [p for p in precedents
+            if f"[Source: {chunk_source}]" in p["text"]]
+```
+
+For a single-doc corpus like ours, this filter wouldn't help (every
+precedent cites `hr_policy.txt`). For a multi-document corpus with
+multiple files per topic, it would. Section-level provenance would also
+work but requires changes to the episodic extraction prompt.
+
+### Implication for Post 5
+
+If the easy fix is implemented (per-category strategy router), AgentCore
+Memory moves from "matches baseline at higher cost" to "+1 question over
+baseline at higher cost" — still not a slam-dunk, but a defensible
+positive result.
+
+The honest blog framing would then be: *"Memory adds measurable value
+only when matched to query characteristics — there is no one-size-fits-all
+strategy. The default toolkit deployment (which created an episodic
+memory by accident in our case) hurt the baseline; a deliberate strategy
+selection per category got us +1. This is real but small."*
+
+Not blocking on this fix — captured here so it's ready when needed.
+
 ## Reproduction
 
 ```python
