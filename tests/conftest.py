@@ -26,12 +26,14 @@ def reset_module_clients(monkeypatch):
     moto-mocked client instead of one cached from a previous test."""
     import audit
     import guardrails
+    import memory_client
     import pii_scrubber
     import policy_engine
     import retriever
 
     audit._dynamodb = None
     guardrails._client = None
+    memory_client._client = None
     pii_scrubber._client = None
     policy_engine._bedrock_runtime = None
     retriever._client = None
