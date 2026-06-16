@@ -16,7 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from audit import query_audit_log
-from policy_engine import ask_policy
+from policy_client import ask
 from retriever import sync_data_source
 
 logging.basicConfig(
@@ -97,62 +97,62 @@ with tab1:
             )
         else:
             with st.spinner("Checking policies..."):
-                result = ask_policy(question, user)
+                result = ask(question, user)
 
             st.divider()
 
-            if result.guardrail_input_action == "BLOCK":
+            if result["guardrail_input_action"] == "BLOCK":
                 st.error(
                     f"🛡️ **Request blocked by guardrail**\n\n"
-                    f"{result.answer}\n\n"
-                    f"*Policy triggered: `{result.guardrail_reason}`*"
+                    f"{result['answer']}\n\n"
+                    f"*Policy triggered: `{result['guardrail_reason']}`*"
                 )
-                st.caption(f"Request ID: `{result.request_id}`")
+                st.caption(f"Request ID: `{result['request_id']}`")
             else:
-                if result.pii_removed:
+                if result["pii_removed"]:
                     st.warning(
                         f"⚠️ **PII detected and removed before processing:** "
-                        f"{result.pii_summary}\n\n"
+                        f"{result['pii_summary']}\n\n"
                         "Original question retained for audit; the model never saw it."
                     )
 
-                if result.guardrail_output_action == "WARN":
+                if result["guardrail_output_action"] == "WARN":
                     st.warning(
-                        f"⚠️ **Guardrail warning:** {result.guardrail_reason}\n\n"
+                        f"⚠️ **Guardrail warning:** {result['guardrail_reason']}\n\n"
                         "Verify with HR or IT before acting."
                     )
 
                 conf_col, src_col, esc_col = st.columns(3)
                 with conf_col:
-                    if result.confidence == "HIGH":
+                    if result["confidence"] == "HIGH":
                         st.success("🎯 Confidence: HIGH")
-                    elif result.confidence == "LOW":
+                    elif result["confidence"] == "LOW":
                         st.warning("⚠️ Confidence: LOW")
                     else:
                         st.error("❌ Confidence: NONE")
-                    if result.confidence_reason:
-                        st.caption(result.confidence_reason)
+                    if result["confidence_reason"]:
+                        st.caption(result["confidence_reason"])
                 with src_col:
-                    if result.source and result.source != "none":
+                    if result["source"] and result["source"] != "none":
                         st.info(
-                            f"📄 Source: `{result.source}` "
-                            f"(score: {result.retrieval_score:.2f})"
+                            f"📄 Source: `{result['source']}` "
+                            f"(score: {result['retrieval_score']:.2f})"
                         )
                     else:
                         st.info("📄 Source: No matching document")
                 with esc_col:
-                    if result.escalate:
+                    if result["escalate"]:
                         st.error("🙋 Recommend: Contact HR/IT")
                     else:
                         st.success("✅ Answered from policy")
 
-                if result.grounding_score is not None:
+                if result["grounding_score"] is not None:
                     with st.expander("🔍 Guardrail & observability details"):
                         sc1, sc2, sc3, sc4 = st.columns(4)
                         with sc1:
                             st.metric(
                                 "Grounding (local)",
-                                f"{result.grounding_score:.0%}",
+                                f"{result['grounding_score']:.0%}",
                                 help=(
                                     "Local computation. Bedrock Guardrails enforces "
                                     "its own grounding threshold (0.75) but does not "
@@ -160,25 +160,25 @@ with tab1:
                                 ),
                             )
                         with sc2:
-                            rv = result.relevance_score
+                            rv = result["relevance_score"]
                             st.metric(
                                 "Relevance (local)",
                                 f"{rv:.0%}" if rv is not None else "N/A",
                             )
                         with sc3:
-                            st.metric("Latency", f"{result.latency_ms:.0f} ms")
+                            st.metric("Latency", f"{result['latency_ms']:.0f} ms")
                         with sc4:
-                            st.metric("Cost", f"${result.cost_usd:.5f}")
+                            st.metric("Cost", f"${result['cost_usd']:.5f}")
                         st.caption(
-                            f"Request ID: `{result.request_id}` · "
-                            f"Tokens: {result.input_tokens} in / "
-                            f"{result.output_tokens} out"
+                            f"Request ID: `{result['request_id']}` · "
+                            f"Tokens: {result['input_tokens']} in / "
+                            f"{result['output_tokens']} out"
                         )
 
                 st.subheader("Answer")
-                st.markdown(result.answer)
+                st.markdown(result["answer"])
 
-                if result.confidence == "LOW":
+                if result["confidence"] == "LOW":
                     st.caption(
                         "**Note:** Low confidence — confirm with HR or IT directly."
                     )
