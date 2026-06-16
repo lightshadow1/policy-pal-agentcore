@@ -26,15 +26,24 @@ no memory) to `policy-pal-agentcore` (AgentCore Runtime + Memory).
 
 ## Headline finding
 
-Across 50 HR/IT policy questions, AgentCore Memory in its default
-configuration (episodic strategy, k=3) **regressed** HIGH-confidence
-share from 40% → 30% while adding ~$0.001/query in cost and ~560 ms
-in latency. The semantic strategy with structured Q/A writes was the
-only configuration that matched or marginally beat the baseline
-(42% HIGH at $0.044 total, vs 40% / $0.037).
+Scoring against each category's *expected* outcome (HIGH for factual
+lookups, LOW for borderline/edge, NONE for adversarial/out-of-scope), the
+baseline scored 36/50 (72%) and every memory configuration scored 34/50
+(68%). Memory shifted the failure mode but didn't reduce the total error
+rate — episodic made the assistant over-cautious, semantic made it
+over-confident, and neither improved refusal accuracy on adversarial
+or out-of-scope inputs.
 
-See the individual `*.md` reports for the full latency / cost / confidence
-breakdowns.
+See [`correctness-analysis.md`](./correctness-analysis.md) for the full
+per-bucket breakdown, the specific questions that flipped between configs,
+and the baseline safety leaks worth fixing independent of the memory
+comparison.
+
+The earlier "% HIGH" framing in the `bench-*.md` reports is misleading —
+the stress suite is built to probe both happy paths and edge cases, so
+"more HIGH" isn't the same as "more correct". The Markdown reports in
+this directory are kept for raw latency/cost data; for correctness use
+`correctness-analysis.md`.
 
 ## Reproduction
 
