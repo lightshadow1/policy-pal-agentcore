@@ -51,7 +51,7 @@ class TestEntrypoint:
     def test_entrypoint_serialises_all_fields(self, mock_ask_policy) -> None:
         from agent import policy_agent
         result = policy_agent({"question": "Q"})
-        # The 17 PolicyResponse fields must all appear in the dict
+        # Every PolicyResponse field must round-trip through asdict() into the dict
         for field in (
             "answer", "source", "confidence", "pii_removed", "pii_summary",
             "escalate", "request_id", "retrieval_score", "latency_ms",
