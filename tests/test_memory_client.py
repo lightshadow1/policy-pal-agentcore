@@ -96,7 +96,10 @@ class TestWriteEpisode:
             assert kwargs["memoryId"] == "mem-test"
             assert kwargs["actorId"] == "policy-pal-pooled"
             assert kwargs["sessionId"] == "policy-pal-precedents-pool"
-            assert "eventTimestamp" in kwargs
+            # boto3 requires datetime, not int — see https://docs.aws.amazon.com/bedrock-agentcore/
+            import datetime as _dt
+            assert isinstance(kwargs["eventTimestamp"], _dt.datetime)
+            assert kwargs["eventTimestamp"].tzinfo is not None
 
             payload = kwargs["payload"]
             assert len(payload) == 2, "expected USER + ASSISTANT pair"

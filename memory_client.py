@@ -31,9 +31,9 @@ the caller sees ``[]`` (retrieve) or ``None`` (write).
 
 from __future__ import annotations
 
+import datetime as _dt
 import logging
 import os
-import time
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -125,7 +125,7 @@ def write_episode(*, question: str, answer: str, source: str,
             memoryId=mid,
             actorId=ACTOR_ID,
             sessionId=SESSION_ID,
-            eventTimestamp=int(time.time() * 1000),
+            eventTimestamp=_dt.datetime.now(tz=_dt.timezone.utc),
             payload=[
                 {"conversational": {"role": "USER",
                                     "content": {"text": question}}},
