@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -56,3 +56,28 @@ class TestEntrypoint:
             "timestamp",
         ):
             assert field in result, f"missing field: {field}"
+
+
+class TestSpanAttributes:
+    def test_span_attributes_set(self, mock_ask_policy) -> None:
+        fake_span = MagicMock()
+        with patch("agent.trace.get_current_span", return_value=fake_span):
+            policy_agent({"question": "Q", "user": "u1"})
+
+        # Four custom attributes must be set
+        attr_names = [c.args[0] for c in fake_span.set_attribute.call_args_list]
+        assert "policy.latency_ms" in attr_names
+        assert "policy.cost_usd" in attr_names
+        assert "policy.confidence" in attr_names
+        assert "policy.escalated" in attr_names
+
+    def test_span_attribute_values(self, mock_ask_policy) -> None:
+        fake_span = MagicMock()
+        with patch("agent.trace.get_current_span", return_value=fake_span):
+            policy_agent({"question": "Q"})
+
+        calls = {c.args[0]: c.args[1] for c in fake_span.set_attribute.call_args_list}
+        assert calls["policy.confidence"] == "HIGH"
+        assert calls["policy.escalated"] is False
+        assert calls["policy.latency_ms"] == pytest.approx(842.3)
+        assert calls["policy.cost_usd"] == pytest.approx(0.00028)
