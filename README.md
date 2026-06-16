@@ -89,9 +89,11 @@ User Question
   → Local grounding/relevance  (because Bedrock hides the score)
   → Cost calc                  ($0.80 in / $4.00 out per MTok)
   → DynamoDB put_item          (audit row)
-  → CloudWatch put_metric_data (latency_ms, cost_usd, confidence, escalated)
   → PolicyResponse
 ```
+
+(Observability via OTel span attributes at the AgentCore Runtime
+boundary — see MIGRATION §6 for the full pre/post-conversion picture.)
 
 ## Required environment variables
 
